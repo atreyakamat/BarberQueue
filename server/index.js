@@ -9,6 +9,16 @@ const { Server } = require('socket.io');
 const path = require('path');
 require('dotenv').config();
 
+// Initialize Sentry for error monitoring
+const Sentry = require('@sentry/node');
+if (process.env.SENTRY_DSN) {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    environment: process.env.NODE_ENV || 'development',
+    tracesSampleRate: 1.0,
+  });
+}
+
 const db = require('./db');
 
 // Import routes
@@ -17,6 +27,8 @@ const serviceRoutes = require('./routes/services');
 const bookingRoutes = require('./routes/bookings');
 const queueRoutes = require('./routes/queue');
 const userRoutes = require('./routes/users');
+const paymentRoutes = require('./routes/payment');
+const healthRoutes = require('./routes/health');
 
 const app = express();
 const server = createServer(app);
@@ -26,6 +38,12 @@ const io = new Server(server, {
     methods: ['GET', 'POST'],
   },
 });
+
+// Sentry request handler (must be first)
+if (process.env.SENTRY_DSN) {
+  app.use(Sentry.Handlers.requestHandler());
+  app.use(Sentry.Handlers.tracingHandler());
+}
 
 // Security middleware
 app.use(helmet());
@@ -110,27 +128,17 @@ async function boot() {
     next();
   });
 
+  // Serve uploaded files
+  app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
   // Routes
   app.use('/api/auth', authRoutes);
   app.use('/api/services', serviceRoutes);
   app.use('/api/bookings', bookingRoutes);
   app.use('/api/queue', queueRoutes);
   app.use('/api/users', userRoutes);
-
-  // Health check endpoint
-  app.get('/api/health', async (req, res) => {
-    try {
-      await db.raw('SELECT 1');
-      res.json({
-        status: 'OK',
-        database: 'connected',
-        timestamp: new Date().toISOString(),
-        uptime: process.uptime(),
-      });
-    } catch {
-      res.status(503).json({ status: 'ERROR', database: 'disconnected' });
-    }
-  });
+  app.use('/api/payment', paymentRoutes);
+  app.use('/api', healthRoutes);
 
   // Serve Frontend in Production
   if (process.env.NODE_ENV === 'production') {
@@ -144,6 +152,11 @@ async function boot() {
     app.use('*', (req, res) => {
       res.status(404).json({ message: 'Route not found' });
     });
+  }
+
+  // Sentry error handler (must be before other error middleware)
+  if (process.env.SENTRY_DSN) {
+    app.use(Sentry.Handlers.errorHandler());
   }
 
   // Error handling middleware
