@@ -9,12 +9,19 @@ const router = express.Router();
    HELPERS
    ═══════════════════════════════════════════════════════════════════════ */
 
-// Ensure a queue row exists for a barber (creating if needed) — must be called inside trx
+// Get a barber's queue row, creating it if needed. Several requests can reach a
+// brand-new queue at once, so a row another request has just created is not an error.
+async function findOrCreateQueue(barberId, conn) {
+  const queue = await conn('queues').where({ barber_id: barberId }).first();
+  if (queue) return queue;
+  await conn('queues').insert({ barber_id: barberId }).onConflict('barber_id').ignore();
+  return conn('queues').where({ barber_id: barberId }).first();
+}
+
+// Ensure a queue row exists for a barber and lock it — must be called inside trx
 async function ensureQueue(barberId, trx) {
-  let queue = await trx('queues').where({ barber_id: barberId }).forUpdate().first();
-  if (!queue) {
-    [queue] = await trx('queues').insert({ barber_id: barberId }).returning('*');
-  }
+  await findOrCreateQueue(barberId, trx);
+  const queue = await trx('queues').where({ barber_id: barberId }).forUpdate().first();
   // Reset daily stats if new day
   const today = new Date().toISOString().slice(0, 10);
   if (queue.last_reset_date && queue.last_reset_date.toISOString().slice(0, 10) !== today) {
@@ -85,10 +92,7 @@ router.get('/my-queue', auth, authorize('barber'), async (req, res) => {
     const barberId = req.user.userId;
 
     // Ensure queue exists (read-only, no trx needed for GET)
-    let queue = await db('queues').where({ barber_id: barberId }).first();
-    if (!queue) {
-      [queue] = await db('queues').insert({ barber_id: barberId }).returning('*');
-    }
+    const queue = await findOrCreateQueue(barberId, db);
 
     const entries = await db('queue_entries as qe')
       .join('bookings as b', 'b.id', 'qe.booking_id')
@@ -146,10 +150,7 @@ router.get('/:barberId', async (req, res) => {
   try {
     const { barberId } = req.params;
 
-    let queue = await db('queues').where({ barber_id: barberId }).first();
-    if (!queue) {
-      [queue] = await db('queues').insert({ barber_id: barberId }).returning('*');
-    }
+    const queue = await findOrCreateQueue(barberId, db);
 
     const entries = await db('queue_entries as qe')
       .join('bookings as b', 'b.id', 'qe.booking_id')
