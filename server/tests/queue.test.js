@@ -223,4 +223,20 @@ describe('Concurrency — parallel queue joins', () => {
     // All should have succeeded with unique positions 1-5
     expect(positions).toEqual([1, 2, 3, 4, 5]);
   });
+
+  it('should create one queue when a new barber is viewed by many at once', async () => {
+    const { user: barber } = await createTestUser({
+      role: 'barber',
+      phone: '9872070001',
+      is_available: true,
+    });
+
+    const results = await Promise.all(
+      [1, 2, 3, 4, 5].map(() => request(app).get(`/api/queue/${barber.id}`))
+    );
+
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+    const queues = await getDb()('queues').where({ barber_id: barber.id });
+    expect(queues).toHaveLength(1);
+  });
 });
