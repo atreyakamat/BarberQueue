@@ -30,7 +30,7 @@ An Indian Barber-Centric Appointment & Queue Management Web App
 
 ### Backend
 - Node.js + Express.js
-- MongoDB + Mongoose
+- PostgreSQL with Knex
 - JWT authentication
 - Socket.io for real-time features
 - Bcrypt for password hashing
@@ -43,12 +43,28 @@ npm run install-deps
 ```
 
 ### 2. Environment Setup
-Create `.env` files in both client and server folders with required variables.
+You need a PostgreSQL database.
+
+```bash
+cp server/.env.example server/.env
+cp client/.env.example client/.env
+```
+
+Fill in the `PG_*` values and `JWT_SECRET` in `server/.env`, then create the tables:
+
+```bash
+cd server
+npm run migrate
+npm run seed      # optional sample data
+cd ..
+```
 
 ### 3. Start Development
 ```bash
 npm run dev
 ```
+
+The app opens on http://localhost:3000 and the API runs on port 5000. `docker-compose.yml` starts the app with its own PostgreSQL.
 
 ## API Endpoints
 
@@ -108,4 +124,4 @@ npm run dev
 
 ## License
 
-MIT License - see LICENSE file for details
+MIT. A `LICENSE` file has not been added to the repo yet.
